@@ -231,8 +231,8 @@ export type Database = {
         Relationships: []
       }
       prescriptions: {
-        Row: { id: string; clinic_id: string; patient_id: string; prescribed_by: string; prescribed_on: string; items: Json; instructions: string[]; tests: string[]; notes: string | null; language: string; created_at: string; client_request_id: string | null }
-        Insert: { id?: string; clinic_id: string; patient_id: string; prescribed_by: string; prescribed_on?: string; items: Json; instructions?: string[]; tests?: string[]; notes?: string | null; language?: string; created_at?: string; client_request_id?: string | null }
+        Row: { id: string; clinic_id: string; patient_id: string; prescribed_by: string; prescribed_on: string; items: Json; consultation: Json; instructions: string[]; tests: string[]; notes: string | null; language: string; created_at: string; client_request_id: string | null }
+        Insert: { id?: string; clinic_id: string; patient_id: string; prescribed_by: string; prescribed_on?: string; items: Json; consultation?: Json; instructions?: string[]; tests?: string[]; notes?: string | null; language?: string; created_at?: string; client_request_id?: string | null }
         Update: Record<string, never>
         Relationships: []
       }

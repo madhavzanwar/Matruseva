@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { Translator } from "@/lib/i18n/translate-client";
 
 /**
  * Prescription (Rx) vocabulary and validation.
@@ -159,9 +160,31 @@ export const prescriptionItemSchema = z.object({
 export type PrescriptionItem = z.output<typeof prescriptionItemSchema>;
 export type PrescriptionItemInput = z.input<typeof prescriptionItemSchema>;
 
+/** Consultation notes, in the order they are written and printed. */
+export const CONSULTATION_FIELDS = ["complaint", "rs", "cvs", "cns", "pa", "pv", "diagnosis"] as const;
+export type ConsultationField = (typeof CONSULTATION_FIELDS)[number];
+export type Consultation = Partial<Record<ConsultationField, string>>;
+/** Systemic examination fields, shown together in one grid. */
+export const EXAM_FIELDS = ["rs", "cvs", "cns", "pa", "pv"] as const satisfies readonly ConsultationField[];
+
+const CONSULTATION_MAX: Record<ConsultationField, number> = { complaint: 1000, rs: 300, cvs: 300, cns: 300, pa: 500, pv: 500, diagnosis: 300 };
+
+export const consultationSchema = z
+  .object(Object.fromEntries(CONSULTATION_FIELDS.map((f) => [f, text(CONSULTATION_MAX[f]).optional()])) as Record<ConsultationField, z.ZodOptional<z.ZodString>>)
+  .strict()
+  .default({})
+  // Only filled fields are kept, so an untouched section stores {}.
+  .transform((c): Consultation => Object.fromEntries(Object.entries(c).filter(([, v]) => v)) as Consultation);
+
+export function parseStoredConsultation(raw: unknown): Consultation {
+  const parsed = consultationSchema.safeParse(raw ?? {});
+  return parsed.success ? parsed.data : {};
+}
+
 export const prescriptionSchema = z
   .object({
-    items: z.array(prescriptionItemSchema).min(1).max(30),
+    items: z.array(prescriptionItemSchema).max(30),
+    consultation: consultationSchema,
     instructions: z.array(text(300).min(1)).max(30).default([]),
     tests: z.array(text(80).min(1)).max(40).default([]),
     notes: optionalText(2000),
@@ -175,6 +198,10 @@ export const prescriptionSchema = z
       if (seen.has(key)) ctx.addIssue({ code: "custom", path: ["items", i, "medicine"], message: "duplicate" });
       seen.add(key);
     });
+    const hasConsultation = Object.values(rx.consultation).some(Boolean);
+    if (!rx.items.length && !rx.instructions.length && !rx.tests.length && !rx.notes && !hasConsultation) {
+      ctx.addIssue({ code: "custom", path: ["items"], message: "empty" });
+    }
   })
   .transform((rx) => ({
     ...rx,
@@ -230,4 +257,31 @@ export function rememberMedicines(library: readonly MedicineSuggestion[], items:
   const fresh = items.map((i) => ({ name: i.medicine, form: i.form, timing: i.timing, food: i.food, days: i.days }));
   const keys = new Set(fresh.map((m) => medicineKey(m.name)));
   return [...fresh, ...library.filter((m) => !keys.has(medicineKey(m.name)))];
+}
+
+// ── WhatsApp message to the mother ───────────────────────────────────────────
+
+/** One medicine as a line a patient can follow: "Tab. Doxinate: 0-0-1 Night, After food, 10 days". */
+export function medicineLine(item: PrescriptionItem, lang: RxLanguage): string {
+  const name = [formLabel(item.form, lang), item.medicine].filter(Boolean).join(" ");
+  const when = [timingPattern(item.timing), timingLabel(item.timing, lang)].filter(Boolean).join(" ");
+  return `${name}: ${[when, foodLabel(item.food, lang), daysLabel(item.days, lang)].filter(Boolean).join(", ")}`;
+}
+
+/**
+ * The patient's copy as a WhatsApp message in her language: medicines, instructions
+ * and tests only. Complaints, examination findings and diagnosis stay out of chat.
+ * `t` must be the translator for `lang`.
+ */
+export function prescriptionWhatsAppMessage(
+  rx: { items: PrescriptionItem[]; instructions: string[]; tests: string[] },
+  ctx: { lang: RxLanguage; t: Translator; patientName: string; clinicName: string; doctorName: string; date: string },
+): string {
+  const { lang, t } = ctx;
+  const lines = [t("prescription.whatsapp.greeting", { name: ctx.patientName }), t("prescription.whatsapp.intro", { clinic: ctx.clinicName, date: ctx.date })];
+  if (rx.items.length) lines.push("", t("prescription.whatsapp.medicines"), ...rx.items.map((item, i) => `${i + 1}. ${medicineLine(item, lang)}`));
+  if (rx.instructions.length) lines.push("", t("prescription.whatsapp.instructions"), ...rx.instructions.map((i) => `• ${instructionLabel(i, lang)}`));
+  if (rx.tests.length) lines.push("", t("prescription.whatsapp.tests"), rx.tests.join(", "));
+  lines.push("", t("prescription.whatsapp.closing"), ctx.doctorName);
+  return lines.join("\n");
 }

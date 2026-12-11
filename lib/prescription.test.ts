@@ -10,7 +10,10 @@ import {
   foodLabel,
   formLabel,
   instructionLabel,
+  parseStoredConsultation,
   parseStoredItems,
+  prescriptionWhatsAppMessage,
+  medicineLine,
   prescriptionSchema,
   rememberMedicines,
   suggestQuantity,
@@ -121,8 +124,10 @@ describe("prescriptionSchema", () => {
     expect(parsed.notes).toBeNull();
   });
 
-  it("requires at least one medicine, each with a name and when to take it", () => {
-    expect(prescriptionSchema.safeParse({ ...baseRx, items: [] }).success).toBe(false);
+  it("needs something to save, and each medicine needs a name and when to take it", () => {
+    const empty = prescriptionSchema.safeParse({ ...baseRx, items: [], consultation: { complaint: "  " } });
+    expect(empty.success).toBe(false);
+    expect(empty.error?.issues[0].message).toBe("empty");
     expect(prescriptionSchema.safeParse({ ...baseRx, items: [{ medicine: "", timing: "m" }] }).success).toBe(false);
     expect(prescriptionSchema.safeParse({ ...baseRx, items: [{ medicine: "Dolo", timing: " " }] }).success).toBe(false);
   });
@@ -144,5 +149,48 @@ describe("parseStoredItems", () => {
       { medicine: "Dolo", form: null, timing: "sos", food: null, days: null, quantity: null },
     ]);
     expect(parseStoredItems(null)).toEqual([]);
+  });
+});
+
+describe("consultation", () => {
+  it("keeps only filled fields and allows a visit with advice but no medicine", () => {
+    const parsed = prescriptionSchema.parse({
+      ...baseRx,
+      items: [],
+      consultation: { complaint: " Vomiting since 2 days ", rs: "", pa: "Uterus 24 wk size", diagnosis: "Hyperemesis" },
+      tests: ["CBC"],
+    });
+    expect(parsed.consultation).toEqual({ complaint: "Vomiting since 2 days", pa: "Uterus 24 wk size", diagnosis: "Hyperemesis" });
+    expect(parsed.items).toEqual([]);
+  });
+
+  it("rejects unknown fields and over-long text, and reads stored JSON defensively", () => {
+    expect(prescriptionSchema.safeParse({ ...baseRx, items: [], consultation: { bp: "120/80" } }).success).toBe(false);
+    expect(prescriptionSchema.safeParse({ ...baseRx, items: [], consultation: { rs: "x".repeat(301) } }).success).toBe(false);
+    expect(parseStoredConsultation({ cvs: "S1 S2 normal" })).toEqual({ cvs: "S1 S2 normal" });
+    expect(parseStoredConsultation("junk")).toEqual({});
+    expect(parseStoredConsultation(null)).toEqual({});
+  });
+});
+
+describe("WhatsApp message", () => {
+  const items = [{ medicine: "Doxinate", form: "tab", timing: "n", food: "after_food", days: 10, quantity: "10" }];
+  const t = ((key: string, params?: Record<string, unknown>) => `${key}${params ? JSON.stringify(params) : ""}`) as never;
+
+  it("writes each medicine as one line in the chosen language", () => {
+    expect(medicineLine(items[0], "mr")).toBe("गोळी (Tab.) Doxinate: 0-0-1 रात्री, जेवणानंतर, 10 दिवस");
+    expect(medicineLine({ ...items[0], form: null, food: null, days: null, timing: "after lunch" }, "en")).toBe("Doxinate: after lunch");
+  });
+
+  it("includes medicines, instructions and tests, and never the consultation", () => {
+    const message = prescriptionWhatsAppMessage(
+      { items, instructions: ["plenty_water"], tests: ["CBC", "TSH"] },
+      { lang: "mr", t, patientName: "Pooja", clinicName: "Clinic", doctorName: "Dr. A", date: "11 डिसें. 2026" },
+    );
+    expect(message).toContain("1. गोळी (Tab.) Doxinate: 0-0-1 रात्री, जेवणानंतर, 10 दिवस");
+    expect(message).toContain("• पाणी भरपूर पिणे");
+    expect(message).toContain("CBC, TSH");
+    expect(message).toContain('prescription.whatsapp.greeting{"name":"Pooja"}');
+    expect(message.endsWith("Dr. A")).toBe(true);
   });
 });

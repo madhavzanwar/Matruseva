@@ -3,7 +3,7 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { getDemoPrescriptions } from "@/lib/demo-data";
 import { getDemoDoctorProfile } from "@/lib/demo-data";
-import { parseStoredItems, RX_LANGUAGES, type PrescriptionItem, type RxLanguage } from "@/lib/prescription";
+import { parseStoredConsultation, parseStoredItems, RX_LANGUAGES, type Consultation, type PrescriptionItem, type RxLanguage } from "@/lib/prescription";
 
 export interface PrescriptionRecord {
   id: string;
@@ -11,6 +11,7 @@ export interface PrescriptionRecord {
   doctorName: string | null;
   doctorDegree: string | null;
   items: PrescriptionItem[];
+  consultation: Consultation;
   instructions: string[];
   tests: string[];
   notes: string | null;
@@ -24,6 +25,7 @@ type Row = {
   id: string;
   prescribed_on: string;
   items: unknown;
+  consultation: unknown;
   instructions: string[] | null;
   tests: string[] | null;
   notes: string | null;
@@ -32,7 +34,7 @@ type Row = {
   profiles: { full_name: string; degree: string | null } | null;
 };
 
-const SELECT = "id, prescribed_on, items, instructions, tests, notes, language, created_at, profiles(full_name, degree)";
+const SELECT = "id, prescribed_on, items, consultation, instructions, tests, notes, language, created_at, profiles(full_name, degree)";
 
 function toRecord(row: Row): PrescriptionRecord {
   return {
@@ -41,6 +43,7 @@ function toRecord(row: Row): PrescriptionRecord {
     doctorName: row.profiles?.full_name ?? null,
     doctorDegree: row.profiles?.degree ?? null,
     items: parseStoredItems(row.items),
+    consultation: parseStoredConsultation(row.consultation),
     instructions: row.instructions ?? [],
     tests: row.tests ?? [],
     notes: row.notes,
@@ -61,6 +64,7 @@ export async function getPatientPrescriptions(patientId: string, isDemo: boolean
         doctorName: rx.prescribed_by_name,
         doctorDegree: doctor.degree,
         items: rx.items,
+        consultation: rx.consultation ?? {},
         instructions: rx.instructions,
         tests: rx.tests,
         notes: rx.notes,

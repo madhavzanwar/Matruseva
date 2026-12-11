@@ -37,8 +37,8 @@ export async function savePrescription(patientId: string, raw: unknown): Promise
   if (me.role !== "doctor") return { error: t("prescription.error.doctorOnly") };
   const parsed = prescriptionSchema.safeParse(raw);
   if (!parsed.success) {
-    const duplicate = parsed.error.issues.some((i) => i.message === "duplicate");
-    return { error: t(duplicate ? "prescription.error.duplicateMedicine" : "prescription.error.invalid") };
+    const issue = (m: string) => parsed.error.issues.some((i) => i.message === m);
+    return { error: t(issue("duplicate") ? "prescription.error.duplicateMedicine" : issue("empty") ? "prescription.error.empty" : "prescription.error.invalid") };
   }
   const rx = parsed.data;
   const prescribedOn = toISODate(todayInClinicTimezone());
@@ -47,7 +47,7 @@ export async function savePrescription(patientId: string, raw: unknown): Promise
     if (!getDemoPatientDetail(patientId)) return { error: t("prescription.error.saveFailed") };
     const id = recordDemoPrescription(
       patientId,
-      { prescribed_by_name: getDemoDoctorProfile().fullName, items: rx.items, instructions: rx.instructions, tests: rx.tests, notes: rx.notes, language: rx.language, client_request_id: rx.clientRequestId },
+      { prescribed_by_name: getDemoDoctorProfile().fullName, items: rx.items, consultation: rx.consultation, instructions: rx.instructions, tests: rx.tests, notes: rx.notes, language: rx.language, client_request_id: rx.clientRequestId },
       prescribedOn,
       rememberMedicines(getDemoMedicines(), rx.items),
     );
@@ -65,6 +65,7 @@ export async function savePrescription(patientId: string, raw: unknown): Promise
       prescribed_by: me.userId,
       prescribed_on: prescribedOn,
       items: rx.items,
+      consultation: rx.consultation,
       instructions: rx.instructions,
       tests: rx.tests,
       notes: rx.notes,
@@ -88,7 +89,7 @@ export async function savePrescription(patientId: string, raw: unknown): Promise
 
   // The library only speeds up typing next time; the saved Rx stands even if this fails.
   const now = new Date().toISOString();
-  await supabase.from("clinic_medicines").upsert(
+  if (rx.items.length) await supabase.from("clinic_medicines").upsert(
     rx.items.map((item) => ({
       clinic_id: me.clinicId,
       name: item.medicine,

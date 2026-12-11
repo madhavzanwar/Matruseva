@@ -1,4 +1,4 @@
-import type { MedicineSuggestion, PrescriptionItem, RxLanguage } from "./prescription";
+import type { Consultation, MedicineSuggestion, PrescriptionItem, RxLanguage } from "./prescription";
 import fs from "node:fs";
 import path from "node:path";
 import { todayInClinicTimezone, toISODate } from "@/lib/today";
@@ -165,6 +165,8 @@ export interface DemoPrescription {
   prescribed_by_name: string;
   prescribed_on: string;
   items: PrescriptionItem[];
+  /** Missing in store files written before consultation notes. */
+  consultation?: Consultation;
   instructions: string[];
   tests: string[];
   notes: string | null;

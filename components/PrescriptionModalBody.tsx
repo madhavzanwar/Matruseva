@@ -18,6 +18,9 @@ import {
   RX_LANGUAGES,
   RX_LANGUAGE_NAMES,
   RX_TESTS,
+  EXAM_FIELDS,
+  type Consultation,
+  type ConsultationField,
   isRxInstruction,
   medicineKey,
   suggestQuantity,
@@ -154,7 +157,16 @@ function ChipInput({ placeholder, addLabel, onAdd }: { placeholder: string; addL
 
 const checkboxRow =
   "flex min-h-10 cursor-pointer items-start gap-2.5 rounded-[var(--radius-buttons)] px-2 py-2 text-[14px] hover:bg-[var(--color-surface-1)]";
-const sectionTitle = "text-[14px] font-semibold text-[var(--color-foreground)]";
+const sectionCard = "space-y-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-background)] p-4";
+
+function SectionHeading({ id, n, children }: { id: string; n: number; children: React.ReactNode }) {
+  return (
+    <h3 id={id} className="flex items-center gap-2 text-[15px] font-semibold text-[var(--color-foreground)]">
+      <span aria-hidden className="num flex h-6 w-6 items-center justify-center rounded-full bg-[var(--color-primary-surface)] text-[12px] font-semibold text-[var(--color-primary)]">{n}</span>
+      {children}
+    </h3>
+  );
+}
 
 export function PrescriptionModal({
   patientId,
@@ -175,6 +187,9 @@ export function PrescriptionModal({
   const [instructions, setInstructions] = useState<string[]>(draft?.instructions ?? []);
   const [tests, setTests] = useState<string[]>(draft?.tests ?? []);
   const [notes, setNotes] = useState(draft?.notes ?? "");
+  // A repeat copies medicines and advice, never the earlier visit's findings.
+  const [consultation, setConsultation] = useState<Consultation>({});
+  const complaintRef = useRef<HTMLTextAreaElement>(null);
   const [language, setLanguage] = useState<RxLanguage>(draft?.language ?? locale);
   const [library, setLibrary] = useState<MedicineSuggestion[]>([]);
   const [libraryError, setLibraryError] = useState<string | null>(null);
@@ -222,7 +237,15 @@ export function PrescriptionModal({
     days: r.days.trim() !== "" && parseDays(r.days) === null,
   });
   const isFilled = (r: Row) => filled.includes(r);
-  const valid = filled.length > 0 && filled.every((r) => !Object.values(rowProblems(r)).some(Boolean));
+  const hasOtherContent = Object.values(consultation).some((v) => v?.trim()) || instructions.length > 0 || tests.length > 0 || notes.trim() !== "";
+  const isEmpty = filled.length === 0 && !hasOtherContent;
+  const valid = !isEmpty && filled.every((r) => !Object.values(rowProblems(r)).some(Boolean));
+  const setField = (field: ConsultationField, value: string) => setConsultation((c) => ({ ...c, [field]: value }));
+
+  // Runs after the dialog's showModal(), which would otherwise take focus back.
+  useEffect(() => {
+    if (!draft) complaintRef.current?.focus();
+  }, [draft]);
 
   const update = (key: string, patch: Partial<Row>) =>
     setRows((current) => current.map((r) => (r.key === key ? withSuggestedQuantity({ ...r, ...patch }) : r)));
@@ -262,7 +285,7 @@ export function PrescriptionModal({
     setShowErrors(true);
     setMessage(null);
     if (!valid) {
-      setMessage({ tone: "error", text: t(duplicateKeys.size ? "prescription.error.duplicateMedicine" : "prescription.error.invalid") });
+      setMessage({ tone: "error", text: t(duplicateKeys.size ? "prescription.error.duplicateMedicine" : isEmpty ? "prescription.error.empty" : "prescription.error.invalid") });
       return;
     }
     setBusy(true);
@@ -276,6 +299,7 @@ export function PrescriptionModal({
           days: parseDays(r.days),
           quantity: r.quantity.trim() || undefined,
         })),
+        consultation: Object.fromEntries(Object.entries(consultation).map(([k, v]) => [k, v?.trim()]).filter(([, v]) => v)),
         instructions,
         tests,
         notes: notes.trim() || undefined,
@@ -316,9 +340,54 @@ export function PrescriptionModal({
           </button>
         </header>
 
-        <div className="flex-1 space-y-6 overflow-y-auto px-5 py-5">
-          <section aria-labelledby="rx-medicines" className="space-y-3">
-            <h3 id="rx-medicines" className={sectionTitle}>{t("prescription.section.medicines")}</h3>
+        <div className="flex-1 space-y-4 overflow-y-auto bg-[var(--color-surface-1)]/50 px-5 py-5">
+          <section aria-labelledby="rx-consultation" className={sectionCard}>
+            <SectionHeading id="rx-consultation" n={1}>{t("prescription.section.consultation")}</SectionHeading>
+            <div>
+              <label htmlFor="rx-complaint" className={labelClass}>{t("prescription.field.complaint")}</label>
+              <textarea
+                id="rx-complaint"
+                ref={complaintRef}
+                rows={2}
+                maxLength={1000}
+                placeholder={t("prescription.field.complaintPlaceholder")}
+                className={`${inputClass} py-2`}
+                value={consultation.complaint ?? ""}
+                onChange={(e) => setField("complaint", e.target.value)}
+              />
+            </div>
+            <fieldset>
+              <legend className={labelClass}>{t("prescription.section.examination")}</legend>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {EXAM_FIELDS.map((field) => (
+                  <label key={field} className="block">
+                    <span className="mb-1 block text-[12px] font-medium text-[var(--color-charcoal)]">{t(`prescription.field.${field}`)}</span>
+                    <input
+                      type="text"
+                      maxLength={field === "pa" || field === "pv" ? 500 : 300}
+                      className={inputClass}
+                      value={consultation[field] ?? ""}
+                      onChange={(e) => setField(field, e.target.value)}
+                    />
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            <div>
+              <label htmlFor="rx-diagnosis" className={labelClass}>{t("prescription.field.diagnosis")}</label>
+              <input
+                id="rx-diagnosis"
+                type="text"
+                maxLength={300}
+                className={inputClass}
+                value={consultation.diagnosis ?? ""}
+                onChange={(e) => setField("diagnosis", e.target.value)}
+              />
+            </div>
+          </section>
+
+          <section aria-labelledby="rx-medicines" className={sectionCard}>
+            <SectionHeading id="rx-medicines" n={2}>{t("prescription.section.medicines")}</SectionHeading>
             {libraryError && <p className="text-[12px] text-[var(--color-charcoal)]">{libraryError}</p>}
             <div className="hidden gap-2 px-1 text-[12px] font-medium text-[var(--color-charcoal)] lg:grid lg:grid-cols-[1.5rem_minmax(0,2.6fr)_minmax(0,1.2fr)_minmax(0,1.7fr)_minmax(0,1.3fr)_4.5rem_4.5rem_2.5rem]">
               <span>#</span>
@@ -347,7 +416,7 @@ export function PrescriptionModal({
                         library={library}
                         label={`${t("prescription.field.medicine")} ${i + 1}`}
                         invalid={problems.medicine}
-                        autoFocus={(i === 0 && !draft) || r.key === focusKey}
+                        autoFocus={r.key === focusKey}
                         onChange={(medicine) => update(r.key, { medicine })}
                         onPick={(m) => pickMedicine(r.key, m)}
                       />
@@ -411,9 +480,9 @@ export function PrescriptionModal({
             </button>
           </section>
 
-          <div className="grid gap-6 lg:grid-cols-2">
-            <section aria-labelledby="rx-instructions" className="space-y-2">
-              <h3 id="rx-instructions" className={sectionTitle}>{t("prescription.section.instructions")}</h3>
+          <div className="grid gap-4 lg:grid-cols-2">
+            <section aria-labelledby="rx-instructions" className={sectionCard}>
+              <SectionHeading id="rx-instructions" n={3}>{t("prescription.section.instructions")}</SectionHeading>
               <div className="grid gap-0.5">
                 {Object.entries(RX_INSTRUCTIONS).map(([code, label]) => (
                   <label key={code} className={checkboxRow}>
@@ -435,8 +504,8 @@ export function PrescriptionModal({
               />
             </section>
 
-            <section aria-labelledby="rx-tests" className="space-y-2">
-              <h3 id="rx-tests" className={sectionTitle}>{t("prescription.section.tests")}</h3>
+            <section aria-labelledby="rx-tests" className={sectionCard}>
+              <SectionHeading id="rx-tests" n={4}>{t("prescription.section.tests")}</SectionHeading>
               <div className="grid max-h-80 grid-cols-1 gap-0.5 overflow-y-auto rounded-xl border border-[var(--color-border)] p-1.5 sm:grid-cols-2">
                 {[...RX_TESTS, ...customTests].map((test) => (
                   <label key={test} className={`${checkboxRow} text-[13px]`}>
@@ -453,8 +522,8 @@ export function PrescriptionModal({
             </section>
           </div>
 
-          <section aria-labelledby="rx-notes" className="space-y-2">
-            <h3 id="rx-notes" className={sectionTitle}>{t("prescription.section.notes")}</h3>
+          <section aria-labelledby="rx-notes" className={sectionCard}>
+            <SectionHeading id="rx-notes" n={5}>{t("prescription.section.notes")}</SectionHeading>
             <textarea
               aria-labelledby="rx-notes"
               rows={3}
