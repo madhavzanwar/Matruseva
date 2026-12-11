@@ -230,6 +230,18 @@ export type Database = {
         Update: { plan?: string }
         Relationships: []
       }
+      prescriptions: {
+        Row: { id: string; clinic_id: string; patient_id: string; prescribed_by: string; prescribed_on: string; items: Json; instructions: string[]; tests: string[]; notes: string | null; language: string; created_at: string; client_request_id: string | null }
+        Insert: { id?: string; clinic_id: string; patient_id: string; prescribed_by: string; prescribed_on?: string; items: Json; instructions?: string[]; tests?: string[]; notes?: string | null; language?: string; created_at?: string; client_request_id?: string | null }
+        Update: Record<string, never>
+        Relationships: []
+      }
+      clinic_medicines: {
+        Row: { id: string; clinic_id: string; name: string; name_key: string; form: string | null; dose_timing: string | null; food_timing: string | null; days: number | null; last_used_at: string; created_at: string }
+        Insert: { id?: string; clinic_id: string; name: string; form?: string | null; dose_timing?: string | null; food_timing?: string | null; days?: number | null; last_used_at?: string; created_at?: string }
+        Update: { clinic_id?: string; name?: string; form?: string | null; dose_timing?: string | null; food_timing?: string | null; days?: number | null; last_used_at?: string }
+        Relationships: []
+      }
       document_cleanup: {
         Row: { clinic_id: string; storage_path: string; created_at: string }
         Insert: { clinic_id: string; storage_path: string; created_at?: string }

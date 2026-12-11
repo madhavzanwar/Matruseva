@@ -1,3 +1,4 @@
+import type { MedicineSuggestion, PrescriptionItem, RxLanguage } from "./prescription";
 import fs from "node:fs";
 import path from "node:path";
 import { todayInClinicTimezone, toISODate } from "@/lib/today";
@@ -153,7 +154,32 @@ export interface DemoStoreState {
   newborns: DemoNewborn[];
   postnatalVisits: DemoPostnatalVisit[];
   newbornVaccines: DemoNewbornVaccine[];
+  /** Added with prescriptions; older store files have neither key. */
+  prescriptions?: DemoPrescription[];
+  medicines?: MedicineSuggestion[];
 }
+
+export interface DemoPrescription {
+  id: string;
+  patient_id: string;
+  prescribed_by_name: string;
+  prescribed_on: string;
+  items: PrescriptionItem[];
+  instructions: string[];
+  tests: string[];
+  notes: string | null;
+  language: RxLanguage;
+  created_at: string;
+  client_request_id: string;
+}
+
+/** Generic antenatal staples so the demo type-ahead has something to show. */
+const DEMO_MEDICINES: MedicineSuggestion[] = [
+  { name: "Ferrous ascorbate + Folic acid", form: "tab", timing: "a", food: "after_food", days: 30 },
+  { name: "Calcium carbonate 500 mg + Vitamin D3", form: "tab", timing: "n", food: "after_food", days: 30 },
+  { name: "Folic acid 5 mg", form: "tab", timing: "m", food: "after_food", days: 30 },
+  { name: "Paracetamol 500 mg", form: "tab", timing: "sos", food: "after_food", days: 3 },
+];
 
 const STORE_FILE_PATH = process.env.MATRUSETU_DEMO_STORE_PATH ?? path.join(process.cwd(), ".matrusetu-demo-store.json");
 
@@ -1304,4 +1330,30 @@ export function updateDemoNewborn(newbornId: string, patch: { name?: string | nu
   Object.assign(row, patch);
   saveDemoStore(store);
   return true;
+}
+
+// ── Prescriptions (demo) ─────────────────────────────────────────────────────
+
+export function getDemoPrescriptions(patientId: string): DemoPrescription[] {
+  return (getDemoStore().prescriptions ?? []).filter((rx) => rx.patient_id === patientId);
+}
+
+export function getDemoMedicines(): MedicineSuggestion[] {
+  return getDemoStore().medicines ?? DEMO_MEDICINES;
+}
+
+/** Saves one Rx and refreshes the medicine library; a repeated request id is a no-op. */
+export function recordDemoPrescription(
+  patientId: string,
+  rx: Omit<DemoPrescription, "id" | "patient_id" | "created_at" | "prescribed_on">,
+  prescribedOn: string,
+  medicines: MedicineSuggestion[],
+): string {
+  const store = getDemoStore();
+  const existing = (store.prescriptions ?? []).find((p) => p.client_request_id === rx.client_request_id);
+  if (existing) return existing.id;
+  const id = `rx-${Date.now().toString(36)}`;
+  const saved: DemoPrescription = { ...rx, id, patient_id: patientId, prescribed_on: prescribedOn, created_at: new Date().toISOString() };
+  saveDemoStore({ ...store, prescriptions: [saved, ...(store.prescriptions ?? [])], medicines });
+  return id;
 }

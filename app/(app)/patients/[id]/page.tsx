@@ -41,6 +41,8 @@ import { getPatientPostnatal } from "@/lib/postnatalData";
 import { PostnatalPanel } from "@/components/postnatal/PostnatalPanel";
 import { readPatientHistory } from "@/lib/patientHistory";
 import { isConsultationRecordingEnabled } from "@/lib/consultationConfig";
+import { getPatientPrescriptions } from "@/lib/prescriptionData";
+import { PrescriptionPanel } from "@/components/PrescriptionPanel";
 
 const STATUS_TONE: Record<CareEventStatus, Tone> = {
   done: "ok",
@@ -215,11 +217,12 @@ export default async function PatientDetailPage({ params }: { params: Promise<{ 
   ]);
   const alertFlags = localizeFlags(flags, t);
 
-  const [{ data: clinic }, postnatal] = await Promise.all([
+  const [{ data: clinic }, postnatal, rxHistory] = await Promise.all([
     supabase
       ? supabase.from("clinics").select("name, message_templates").eq("id", patient.clinic_id).single()
       : { data: null },
     isClosed ? getPatientPostnatal(id) : null,
+    getPatientPrescriptions(id, isDemo),
   ]);
 
   const clinicTemplates = (clinic?.message_templates ?? {}) as MessageTemplates;
@@ -518,6 +521,14 @@ export default async function PatientDetailPage({ params }: { params: Promise<{ 
             </Panel>
           </div>
         )}
+
+        <PrescriptionPanel
+          patientId={id}
+          patientName={patient.name}
+          prescriptions={rxHistory.prescriptions}
+          unavailable={rxHistory.error}
+          canPrescribe={me.role === "doctor"}
+        />
 
         {lmp && ga && (
           <Panel title={t("patientDetail.panel.timeline")}>
