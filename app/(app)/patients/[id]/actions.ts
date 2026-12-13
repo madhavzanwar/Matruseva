@@ -10,7 +10,7 @@ import { getCurrentUser, isDemoActive } from "@/lib/auth";
 import { todayInClinicTimezone, toISODate } from "@/lib/today";
 import { normalizeVisitDate } from "@/lib/visitDate";
 import { formatDate, parseLocalDate } from "@/lib/format";
-import { closeDemoPregnancy, getDemoPatientDetail, getDemoStore, markDemoCareEventDone, undoDemoCareEvent, recordDemoVisit, updateDemoPatient } from "@/lib/demo-data";
+import { closeDemoPregnancy, getDemoPatientDetail, getDemoStore, markDemoCareEventDone, setDemoCareEventDates, undoDemoCareEvent, recordDemoVisit, updateDemoPatient } from "@/lib/demo-data";
 import { isDuplicateRequest } from "@/lib/idempotency";
 import { BIRTH_VACCINES, buildPostnatalVisits, gestationalWeeksAtBirth, newbornInputSchema } from "@/lib/postnatal";
 import { eddFromLmp, invalidVisitDateFields, lmpField, lmpTooOld } from "@/lib/pregnancy";
@@ -75,6 +75,65 @@ export async function setCareEventCompletion(
 
     revalidatePatientViews(patientId);
     return { error: null, completionToken: undo ? undefined : completedAt };
+  } catch {
+    return { error: t("patientDetail.error.dbConnection") };
+  }
+}
+
+const scheduleDatesSchema = z.object({ dueFrom: z.iso.date(), dueTo: z.iso.date() }).nullable();
+
+/** Last day a schedule item may fall on: 45 weeks after the LMP. */
+const SCHEDULE_MAX_DAYS = 315;
+
+/**
+ * A doctor moves one ANC schedule item's window for this patient, or with
+ * `dates = null` puts it back on the clinic's standard window from the LMP.
+ */
+export async function rescheduleCareEvent(
+  careEventId: string,
+  patientId: string,
+  dates: { dueFrom: string; dueTo: string } | null,
+): Promise<ActionResult> {
+  const { t } = await getT();
+  const parsed = scheduleDatesSchema.safeParse(dates);
+  if (!parsed.success) return { error: t("patientDetail.reschedule.error.invalid") };
+  const next = parsed.data;
+  if (next && next.dueTo < next.dueFrom) return { error: t("patientDetail.reschedule.error.order") };
+
+  const me = await getCurrentUser();
+  if (me.role !== "doctor") return { error: t("patientDetail.reschedule.error.doctorOnly") };
+
+  const withinPregnancy = (lmp: string | null) => {
+    if (!next || !lmp) return Boolean(lmp);
+    const last = toISODate(new Date(parseLocalDate(lmp).getTime() + SCHEDULE_MAX_DAYS * 86_400_000 + 12 * 3_600_000));
+    return next.dueFrom >= lmp && next.dueTo <= last;
+  };
+
+  if (isDemoActive(await cookies())) {
+    const detail = getDemoPatientDetail(patientId);
+    const event = detail?.careEvents.find((item) => item.id === careEventId);
+    const open = event && (["due", "overdue", "upcoming"].includes(event.status) || event.skipped_reason === "late_booking");
+    if (!detail || !event || !open || detail.patient.status !== "active") return { error: t("patientDetail.reschedule.error.failed") };
+    if (!withinPregnancy(detail.patient.lmp ?? null)) return { error: t("patientDetail.reschedule.error.range") };
+    setDemoCareEventDates(careEventId, patientId, next);
+    revalidatePatientViews(patientId);
+    return { error: null };
+  }
+
+  try {
+    const supabase = await createClient();
+    const { error } = await supabase.rpc("reschedule_care_event", {
+      p_care_event_id: careEventId,
+      p_due_from: next?.dueFrom ?? null,
+      p_due_to: next?.dueTo ?? null,
+    });
+    if (error) {
+      if (error.code === "42501") return { error: t("patientDetail.reschedule.error.doctorOnly") };
+      if (error.message.includes("within the pregnancy")) return { error: t("patientDetail.reschedule.error.range") };
+      return { error: t("patientDetail.reschedule.error.failed") };
+    }
+    revalidatePatientViews(patientId);
+    return { error: null };
   } catch {
     return { error: t("patientDetail.error.dbConnection") };
   }

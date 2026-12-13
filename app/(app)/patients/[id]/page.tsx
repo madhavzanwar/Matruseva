@@ -42,6 +42,7 @@ import { PostnatalPanel } from "@/components/postnatal/PostnatalPanel";
 import { readPatientHistory } from "@/lib/patientHistory";
 import { isConsultationRecordingEnabled } from "@/lib/consultationConfig";
 import { getPatientPrescriptions } from "@/lib/prescriptionData";
+import { RescheduleCareEventButton } from "@/components/RescheduleCareEventButton";
 import { PrescriptionPanel } from "@/components/PrescriptionPanel";
 
 const STATUS_TONE: Record<CareEventStatus, Tone> = {
@@ -85,6 +86,7 @@ interface CareEventRecord {
   completed_at: string | null;
   skipped_reason: string | null;
   status: CareEventStatus;
+  dates_edited_at?: string | null;
 }
 
 interface DocRecord {
@@ -203,7 +205,9 @@ export default async function PatientDetailPage({ params }: { params: Promise<{ 
     completedAt: ce.completed_at,
     skippedReason: ce.skipped_reason,
     status: ce.status as CareEventStatus,
+    datesEdited: Boolean(ce.dates_edited_at),
   }));
+  const canReschedule = me.role === "doctor" && !isClosed && Boolean(patient.lmp);
   const openCount = events.filter((e) => e.status === "overdue").length;
 
   const visitList = visits ?? [];
@@ -570,6 +574,12 @@ export default async function PatientDetailPage({ params }: { params: Promise<{ 
                           </td>
                           <td className={`${td} num whitespace-nowrap text-[13px]`}>
                             {formatShortDate(e.dueFrom, locale)} – {formatShortDate(e.dueTo, locale)}
+                            {e.datesEdited && (
+                              <span className="mt-0.5 block text-[11.5px] font-medium text-[var(--color-primary)]" title={t("patientDetail.reschedule.edited")}>
+                                {t("patientDetail.reschedule.editedShort")}
+                                <span className="sr-only">: {t("patientDetail.reschedule.edited")}</span>
+                              </span>
+                            )}
                           </td>
                           <td className={td}>
                             <Tag tone={STATUS_TONE[e.status]}>{careStatusLabel(e.status, t, e.skippedReason)}</Tag>
@@ -578,9 +588,23 @@ export default async function PatientDetailPage({ params }: { params: Promise<{ 
                             )}
                           </td>
                           <td className={`${td} text-right`}>
-                            {(e.status === "due" || e.status === "overdue" || e.status === "done") && (
-                              <MarkDoneButton careEventId={e.id} patientId={id} todayIso={toISODate(today)} done={e.status === "done"} />
-                            )}
+                            <div className="flex items-center justify-end gap-1.5">
+                              {canReschedule && patient.lmp && (e.status === "due" || e.status === "overdue" || e.status === "upcoming" || e.skippedReason === "late_booking") && (
+                                <RescheduleCareEventButton
+                                  key={`${e.dueFrom}-${e.dueTo}`}
+                                  careEventId={e.id}
+                                  patientId={id}
+                                  itemName={careEventName(e.name, t)}
+                                  dueFrom={e.dueFrom}
+                                  dueTo={e.dueTo}
+                                  lmp={patient.lmp}
+                                  edited={e.datesEdited}
+                                />
+                              )}
+                              {(e.status === "due" || e.status === "overdue" || e.status === "done") && (
+                                <MarkDoneButton careEventId={e.id} patientId={id} todayIso={toISODate(today)} done={e.status === "done"} />
+                              )}
+                            </div>
                           </td>
                         </tr>
                       ))}

@@ -148,6 +148,8 @@ export interface DemoStoreState {
   patients: DemoPatientRaw[];
   completedEvents: Record<string, string[]>;
   completedEventDates?: Record<string, Record<string, string>>;
+  /** Doctor-set schedule windows: patient id → event id → dates. */
+  eventDates?: Record<string, Record<string, DemoEventDates>>;
   visits: Record<string, DemoVisitRecord[]>;
   contacts: Record<string, DemoContactRecord[]>;
   documents: DemoDocumentRecord[];
@@ -157,6 +159,12 @@ export interface DemoStoreState {
   /** Added with prescriptions; older store files have neither key. */
   prescriptions?: DemoPrescription[];
   medicines?: MedicineSuggestion[];
+}
+
+export interface DemoEventDates {
+  due_from: string;
+  due_to: string;
+  edited_at: string;
 }
 
 export interface DemoPrescription {
@@ -744,11 +752,13 @@ function computeDemoPatientDetail(id: string, today: Date, todayIso: string) {
       id: event.id, name: event.name, kind: event.kind,
       due_from: dateOffset(event.from), due_to: dateOffset(event.to), oldId: null,
     })),
-  ].map(({ oldId, ...event }) => {
+  ].map(({ oldId, ...base }) => {
+    const edit = store.eventDates?.[patientRaw.id]?.[base.id];
+    const event = edit ? { ...base, due_from: edit.due_from, due_to: edit.due_to } : base;
     const completed = completedSet.has(event.id) || (oldId !== null && completedSet.has(oldId)) ||
       completedSet.has(event.name) ||
       (seeded && (event.id === "ce-1" || event.id === "ce-2" || event.id === "ce-3") && event.due_to < todayIso);
-    const missed = !completed && !seeded && patientRaw.createdAt
+    const missed = !completed && !edit && !seeded && patientRaw.createdAt
       && event.due_to < toISODate(todayInClinicTimezone(new Date(patientRaw.createdAt)));
     const status: CareEventStatus = completed ? "done"
       : missed ? "skipped"
@@ -759,6 +769,7 @@ function computeDemoPatientDetail(id: string, today: Date, todayIso: string) {
       ...event,
       completed_at: completed ? store.completedEventDates?.[patientRaw.id]?.[event.id] ?? (event.due_from < todayIso ? event.due_from : todayIso) : null,
       skipped_reason: missed ? "late_booking" : null,
+      dates_edited_at: edit?.edited_at ?? null,
       status,
     };
   }).sort((a, b) => a.due_from.localeCompare(b.due_from));
@@ -1032,6 +1043,16 @@ export function markDemoCareEventDone(careEventId: string, patientId: string, co
       (dates[patientId] ??= {})[careEventId] = completedAt;
     }
   }
+  saveDemoStore(store);
+  invalidateDemoCache();
+}
+
+/** Moves one schedule item's window; null dates go back to the standard window. */
+export function setDemoCareEventDates(careEventId: string, patientId: string, dates: { dueFrom: string; dueTo: string } | null): void {
+  const store = getDemoStore();
+  const byPatient = (store.eventDates ??= {})[patientId] ??= {};
+  if (dates) byPatient[careEventId] = { due_from: dates.dueFrom, due_to: dates.dueTo, edited_at: new Date().toISOString() };
+  else delete byPatient[careEventId];
   saveDemoStore(store);
   invalidateDemoCache();
 }

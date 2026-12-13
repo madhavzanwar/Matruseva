@@ -8,7 +8,7 @@ export async function readPatientHistory(supabase: SupabaseClient<Database>, pat
     const [careEvents, visits] = await Promise.all([
       readAllPages((after, size) => {
         const query = supabase.from("care_event_status")
-          .select("id, name, kind, due_from, due_to, completed_at, skipped_reason, status")
+          .select("id, name, kind, due_from, due_to, completed_at, skipped_reason, status, dates_edited_at")
           .eq("patient_id", patientId).order("id").limit(size);
         return after === null ? query : query.gt("id", after);
       }, (row) => row.id),

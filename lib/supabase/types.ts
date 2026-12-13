@@ -44,6 +44,8 @@ export type Database = {
           clinic_id: string
           completed_at: string | null
           created_at: string
+          dates_edited_at: string | null
+          dates_edited_by: string | null
           document_id: string | null
           due_from: string
           due_to: string
@@ -58,6 +60,8 @@ export type Database = {
           clinic_id: string
           completed_at?: string | null
           created_at?: string
+          dates_edited_at?: string | null
+          dates_edited_by?: string | null
           document_id?: string | null
           due_from: string
           due_to: string
@@ -72,6 +76,8 @@ export type Database = {
           clinic_id?: string
           completed_at?: string | null
           created_at?: string
+          dates_edited_at?: string | null
+          dates_edited_by?: string | null
           document_id?: string | null
           due_from?: string
           due_to?: string
@@ -895,6 +901,7 @@ export type Database = {
           clinic_id: string | null
           completed_at: string | null
           created_at: string | null
+          dates_edited_at: string | null
           document_id: string | null
           due_from: string | null
           due_to: string | null
@@ -1059,6 +1066,7 @@ export type Database = {
         Args: { p_document_id: string; p_patient_id: string; p_doc_type: string; p_doc_date: string | null; p_care_event_id: string | null }
         Returns: undefined
       }
+      reschedule_care_event: { Args: { p_care_event_id: string; p_due_from: string | null; p_due_to: string | null }; Returns: undefined }
       update_patient_and_schedule: { Args: { p_patient_id: string; p_expected_updated_at: string; p_changes: Json }; Returns: undefined }
       delete_document_queued: { Args: { p_document_id: string }; Returns: string }
       create_clinic_and_profile: {
